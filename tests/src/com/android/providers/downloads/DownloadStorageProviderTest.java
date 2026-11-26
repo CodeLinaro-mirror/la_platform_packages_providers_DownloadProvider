@@ -16,45 +16,47 @@
 
 package com.android.providers.downloads;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-
+import android.content.ContentResolver;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.pm.ProviderInfo;
+import android.content.res.AssetFileDescriptor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.Environment;
-
-import androidx.test.platform.app.InstrumentationRegistry;
-import androidx.test.runner.AndroidJUnit4;
-
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import android.os.ParcelFileDescriptor;
+import android.os.Process;
+import android.provider.MediaStore;
+import android.test.InstrumentationTestCase;
+import android.test.mock.MockContentProvider;
+import android.test.mock.MockContentResolver;
 
 import java.io.File;
 import java.io.FileNotFoundException;
 
-@RunWith(AndroidJUnit4.class)
-public class DownloadStorageProviderTest {
+public class DownloadStorageProviderTest extends InstrumentationTestCase {
 
-    private static final Context sTargetContext = InstrumentationRegistry.getInstrumentation()
-            .getTargetContext();
+    private Context mTargetContext;
     private DownloadStorageProvider mDownloadStorageProvider;
 
-    @Before
-    public void setUp() {
+    @Override
+    protected void setUp() throws Exception {
+        super.setUp();
+        mTargetContext = getInstrumentation().getTargetContext();
         mDownloadStorageProvider = new DownloadStorageProvider();
         final ProviderInfo providerInfo = new ProviderInfo();
         providerInfo.authority = Constants.STORAGE_AUTHORITY;
         providerInfo.grantUriPermissions = true;
         providerInfo.exported = true;
 
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
-                mDownloadStorageProvider.attachInfoForTesting(sTargetContext, providerInfo));
+        getInstrumentation()
+                .runOnMainSync(
+                        () -> mDownloadStorageProvider.attachInfoForTesting(
+                                mTargetContext, providerInfo));
     }
 
-    @Test
-    public void test_shouldHideDocument_externalprimary_pathTraversal() {
+    public void testShouldHideDocumentExternalPrimaryPathTraversal() {
         File externalStorageDir = Environment.getExternalStorageDirectory();
 
         // Simulates the exact PoC attack paths using ".." segments to escape Downloads
@@ -74,8 +76,7 @@ public class DownloadStorageProviderTest {
         }
     }
 
-    @Test
-    public void test_shouldHideDocument_externalprimary_restrictedDirectories() {
+    public void testShouldHideDocumentExternalPrimaryRestrictedDirectories() {
         File externalStorageDir = Environment.getExternalStorageDirectory();
 
         // Should hide Android/data, Android/obb, and Android/sandbox directly
@@ -97,8 +98,7 @@ public class DownloadStorageProviderTest {
         }
     }
 
-    @Test
-    public void test_shouldNotHideDocument_externalprimary_validDownloads() {
+    public void testShouldNotHideDocumentExternalPrimaryValidDownloads() {
         File externalStorageDir = Environment.getExternalStorageDirectory();
 
         // Should NOT hide legitimate download paths
@@ -117,8 +117,7 @@ public class DownloadStorageProviderTest {
         }
     }
 
-    @Test
-    public void test_normalizeAndFilterDefaultIgnorableCodepoints() {
+    public void testNormalizeAndFilterDefaultIgnorableCodepoints() {
         // Modeled after ExternalStorageProviderTest
         assertEquals("Android/data",
                 DownloadStorageProvider.normalizeAndFilterDefaultIgnorableCodepoints(
@@ -134,8 +133,7 @@ public class DownloadStorageProviderTest {
                         "Android/\u200Ddata"));
     }
 
-    @Test
-    public void test_shouldBlockDirectoryFromTree() throws Exception {
+    public void testShouldBlockDirectoryFromTree() throws Exception {
         File externalStorageDir = Environment.getExternalStorageDirectory();
 
         final String[] shouldBlock = {
@@ -148,8 +146,7 @@ public class DownloadStorageProviderTest {
         };
 
         // Adopt shell permissions to allow directory creation on external storage
-        InstrumentationRegistry.getInstrumentation().getUiAutomation()
-                .adoptShellPermissionIdentity();
+        getInstrumentation().getUiAutomation().adoptShellPermissionIdentity();
         try {
             for (String path : shouldBlock) {
                 File dir = new File(path);
@@ -167,8 +164,7 @@ public class DownloadStorageProviderTest {
                 }
             }
         } finally {
-            InstrumentationRegistry.getInstrumentation().getUiAutomation()
-                    .dropShellPermissionIdentity();
+            getInstrumentation().getUiAutomation().dropShellPermissionIdentity();
         }
 
         final String[] shouldNotBlock = {
@@ -177,8 +173,7 @@ public class DownloadStorageProviderTest {
                 externalStorageDir.getAbsolutePath() + "/Download/MySafeSubfolder"
         };
 
-        InstrumentationRegistry.getInstrumentation().getUiAutomation()
-                .adoptShellPermissionIdentity();
+        getInstrumentation().getUiAutomation().adoptShellPermissionIdentity();
         try {
             for (String path : shouldNotBlock) {
                 File dir = new File(path);
@@ -199,13 +194,11 @@ public class DownloadStorageProviderTest {
             new File(externalStorageDir, Environment.DIRECTORY_DOWNLOADS + "/MySafeSubfolder")
                     .delete();
 
-            InstrumentationRegistry.getInstrumentation().getUiAutomation()
-                    .dropShellPermissionIdentity();
+            getInstrumentation().getUiAutomation().dropShellPermissionIdentity();
         }
     }
 
-    @Test
-    public void test_shouldHideDocument_secondaryVolume_pathTraversal() throws Exception {
+    public void testShouldHideDocumentSecondaryVolumePathTraversal() throws Exception {
         final String fakeSecondaryRoot = "/storage/ABCD-1234";
 
         final String[] traversalPaths = {
@@ -223,8 +216,7 @@ public class DownloadStorageProviderTest {
         }
     }
 
-    @Test
-    public void test_shouldHideDocument_secondaryVolume_restrictedDirectories() throws Exception {
+    public void testShouldHideDocumentSecondaryVolumeRestrictedDirectories() throws Exception {
         final String fakeSecondaryRoot = "/storage/ABCD-1234";
 
         // Should hide restricted directories directly on secondary volume
@@ -245,8 +237,7 @@ public class DownloadStorageProviderTest {
         }
     }
 
-    @Test
-    public void test_shouldNotHideDocument_secondaryVolume_validDownloads() throws Exception {
+    public void testShouldNotHideDocumentSecondaryVolumeValidDownloads() throws Exception {
         final String fakeSecondaryRoot = "/storage/ABCD-1234";
 
         // Should NOT hide legitimate download paths on secondary volume
@@ -261,6 +252,110 @@ public class DownloadStorageProviderTest {
             assertFalse("DownloadStorageProvider should NOT hide valid path on secondary volume \""
                             + docId + "\"",
                     mDownloadStorageProvider.shouldHideDocument(docId));
+        }
+    }
+
+    public void testOpenDocumentMediaStoreDownloadPassesCallingUid() throws Exception {
+        final MockContentResolver resolver = new MockContentResolver();
+        final MediaStoreMockContentProvider mockProvider = new MediaStoreMockContentProvider();
+        resolver.addProvider(MediaStore.AUTHORITY, mockProvider);
+
+        final TestContext testContext = new TestContext(mTargetContext, resolver);
+        final DownloadStorageProvider provider = new DownloadStorageProvider();
+        final ProviderInfo providerInfo = new ProviderInfo();
+        providerInfo.authority = Constants.STORAGE_AUTHORITY;
+        providerInfo.grantUriPermissions = true;
+        providerInfo.exported = true;
+
+        getInstrumentation()
+                .runOnMainSync(() -> provider.attachInfoForTesting(testContext, providerInfo));
+
+        final String docId = "msf:12345";
+        final CancellationSignal signal = new CancellationSignal();
+        provider.openDocument(docId, "r", signal);
+
+        assertEquals(
+                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL, 12345),
+                mockProvider.mLastUri);
+        assertEquals("*/*", mockProvider.mLastMimeType);
+        assertNotNull(mockProvider.mLastOpts);
+        assertEquals(
+                Process.myUid(),
+                mockProvider.mLastOpts.getInt(MediaStore.EXTRA_MEDIA_CAPABILITIES_UID));
+    }
+
+    public void testOpenDocumentMediaStoreDownloadWriteMode() throws Exception {
+        final MockContentResolver resolver = new MockContentResolver();
+        final MediaStoreMockContentProvider mockProvider = new MediaStoreMockContentProvider();
+        resolver.addProvider(MediaStore.AUTHORITY, mockProvider);
+
+        final TestContext testContext = new TestContext(mTargetContext, resolver);
+        final DownloadStorageProvider provider = new DownloadStorageProvider();
+        final ProviderInfo providerInfo = new ProviderInfo();
+        providerInfo.authority = Constants.STORAGE_AUTHORITY;
+        providerInfo.grantUriPermissions = true;
+        providerInfo.exported = true;
+
+        getInstrumentation()
+                .runOnMainSync(() -> provider.attachInfoForTesting(testContext, providerInfo));
+
+        final String docId = "msf:12345";
+        final CancellationSignal signal = new CancellationSignal();
+        provider.openDocument(docId, "w", signal);
+
+        assertEquals(
+                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL, 12345),
+                mockProvider.mLastOpenFileUri);
+        assertEquals("w", mockProvider.mLastOpenFileMode);
+        assertNull(mockProvider.mLastOpts);
+    }
+
+    private static class TestContext extends ContextWrapper {
+        private final ContentResolver mResolver;
+
+        TestContext(Context base, ContentResolver resolver) {
+            super(base);
+            mResolver = resolver;
+        }
+
+        @Override
+        public ContentResolver getContentResolver() {
+            return mResolver;
+        }
+    }
+
+    private static class MediaStoreMockContentProvider extends MockContentProvider {
+        Uri mLastUri;
+        String mLastMimeType;
+        Bundle mLastOpts;
+        Uri mLastOpenFileUri;
+        String mLastOpenFileMode;
+
+        @Override
+        public AssetFileDescriptor openTypedAssetFile(
+                Uri uri, String mimeTypeFilter, Bundle opts, CancellationSignal signal) {
+            mLastUri = uri;
+            mLastMimeType = mimeTypeFilter;
+            mLastOpts = opts;
+            return null;
+        }
+
+        @Override
+        public AssetFileDescriptor openTypedAssetFile(
+                Uri uri, String mimeTypeFilter, Bundle opts) {
+            return openTypedAssetFile(uri, mimeTypeFilter, opts, null);
+        }
+
+        @Override
+        public ParcelFileDescriptor openFile(Uri uri, String mode, CancellationSignal signal) {
+            mLastOpenFileUri = uri;
+            mLastOpenFileMode = mode;
+            return null;
+        }
+
+        @Override
+        public ParcelFileDescriptor openFile(Uri uri, String mode) {
+            return openFile(uri, mode, null);
         }
     }
 }
